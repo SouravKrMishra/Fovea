@@ -1,0 +1,33 @@
+# Environment files & secrets (keep only .env.example templates)
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules
+dist
+dist-ssr
+*.local
+
+# Local certificates & dev server binaries
+*.pem
+*.key
+*.crt
+*.exe
+
+# Logs & OS files
+*.log
+logs
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
