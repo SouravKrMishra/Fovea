@@ -8,4 +8,6 @@ export const router = createBrowserRouter([
   { path: '/prep/:roomCode', element: <PrepRoomPage /> },
   { path: '/room/:roomCode', element: <ConferenceRoomPage /> },
   { path: '*', element: <Navigate to="/" replace /> },
-]);
+],{
+  basename: '/fovea',
+});

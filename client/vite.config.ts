@@ -12,6 +12,7 @@ import tailwindcss from '@tailwindcss/vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
 export default defineConfig({
+  base: '/fovea/',
   plugins: [react(), tailwindcss(), basicSsl()],
   server: {
     host: true,
