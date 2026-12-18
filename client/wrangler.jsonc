@@ -1,0 +1,10 @@
+{
+    "name": "fovea",
+    "compatibility_date": "2026-12-19",
+    "assets": {
+      "directory": "./dist",
+      "base_path": "/fovea",
+      "html_handling": "force-trailing-slash",
+      "not_found_handling": "single-page-application"
+    }
+  }
