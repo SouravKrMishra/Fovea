@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { RefreshConfirmModal } from './RefreshConfirmModal';
+import { usePullToRefreshGuard } from './usePullToRefreshGuard';
 import {
   ConnectionState,
   Track,
@@ -113,6 +115,13 @@ export function ConferenceRoomPage() {
     enableAudioPlayback,
     leaveRoom,
   } = useLiveKitRoom(roomCode, settings);
+
+  const refreshGuard = usePullToRefreshGuard({
+    enabled:
+      connectionState === ConnectionState.Connected ||
+      connectionState === ConnectionState.Reconnecting,
+    onBeforeRefresh: leaveRoom,
+  });
 
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [oneOnOneLayout, setOneOnOneLayout] = useState<'pip' | 'grid'>('pip');
@@ -277,13 +286,6 @@ export function ConferenceRoomPage() {
       {/* Compact Top Studio HUD */}
       <header className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-5 pt-2.5 pb-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-2 rounded-full bg-[#161614] border border-white/[0.08] px-3 py-1.5">
-            <span className="h-2 w-2 rounded-full bg-vermilion shrink-0" />
-            <span className="font-serif text-lg leading-none tracking-tight text-alabaster">
-              Fovea
-            </span>
-          </div>
-
           <button
             type="button"
             onClick={handleCopyCode}
@@ -615,6 +617,16 @@ export function ConferenceRoomPage() {
           onLeave={() => void handleLeave()}
         />
       </footer>
+      <RefreshConfirmModal
+        roomCode={roomCode}
+        pullDistance={refreshGuard.pullDistance}
+        pullProgress={refreshGuard.pullProgress}
+        isThresholdReached={refreshGuard.isThresholdReached}
+        open={refreshGuard.confirmOpen}
+        isRefreshing={refreshGuard.isRefreshing}
+        onCancel={refreshGuard.cancelRefresh}
+        onConfirm={() => void refreshGuard.confirmRefresh()}
+      />
     </div>
   );
 }

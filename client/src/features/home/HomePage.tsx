@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BrandLogo } from '../../components/ui/BrandLogo'
 import {
   AlertCircle,
   ArrowRight,
@@ -108,13 +109,8 @@ export function HomePage() {
   return (
     <div className="min-h-screen bg-alabaster text-ink flex flex-col">
       {/* Top Navigation */}
-      <header className="w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-ink text-alabaster">
-            <span className="h-2.5 w-2.5 rounded-full bg-vermilion" />
-          </div>
-          <span className="font-serif text-2xl tracking-tight text-ink">Fovea</span>
-        </div>
+      <header className="w-full max-w-6xl mx-auto px-4 sm:px-8 pt-3 pb-1.5 sm:py-5 flex items-center justify-between">
+        <BrandLogo size="lg" />
 
         <nav className="flex items-center gap-3 sm:gap-5">
           <span className="hidden sm:inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
@@ -132,9 +128,9 @@ export function HomePage() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 pb-20 space-y-14 sm:space-y-16">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-2 sm:pt-6 pb-16 sm:pb-20 space-y-10 sm:space-y-16">
         {/* Editorial Hero + Unified Action Console */}
-        <section className="max-w-3xl mx-auto text-center space-y-7">
+        <section className="max-w-3xl mx-auto text-center space-y-5 sm:space-y-7">
           <div className="inline-flex items-center gap-2 rounded-full bg-surface border border-hairline px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.15em] text-muted">
             <span className="h-1.5 w-1.5 rounded-full bg-vermilion" />
             Uncompressed Clarity · Up to 10 People
