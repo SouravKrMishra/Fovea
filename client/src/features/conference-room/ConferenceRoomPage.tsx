@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { RefreshConfirmModal } from './RefreshConfirmModal';
-import { usePullToRefreshGuard } from './usePullToRefreshGuard';
 import {
   ConnectionState,
   Track,
@@ -15,22 +13,29 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Info,
   LayoutGrid,
   Loader2,
   Mic,
   MicOff,
+  Monitor,
+  MonitorOff,
   Pin,
   RectangleHorizontal,
   Users,
   Video,
   VideoOff,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useMediaSettings } from '../../context/MediaSettingsContext';
 import { ControlBar } from './ControlBar';
 import { ParticipantTile } from './ParticipantTile';
+import { RefreshConfirmModal } from './RefreshConfirmModal';
 import { useLiveKitRoom } from './useLiveKitRoom';
+import { useLocalRemoteControls } from './useLocalRemoteControls';
+import { usePullToRefreshGuard } from './usePullToRefreshGuard';
 
 interface TileDescriptor {
   key: string;
@@ -38,7 +43,15 @@ interface TileDescriptor {
   source: Track.Source.Camera | Track.Source.ScreenShare;
 }
 
-function RemoteAudioRenderer({ participant }: { participant: RemoteParticipant }) {
+function RemoteAudioRenderer({
+  participant,
+  isMicMutedForMe,
+  isScreenAudioMutedForMe,
+}: {
+  participant: RemoteParticipant;
+  isMicMutedForMe: boolean;
+  isScreenAudioMutedForMe: boolean;
+}) {
   const micRef = useRef<HTMLAudioElement | null>(null);
   const screenAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -50,20 +63,36 @@ function RemoteAudioRenderer({ participant }: { participant: RemoteParticipant }
   useEffect(() => {
     const el = micRef.current;
     if (!el || !micTrack) return;
+
+    if (isMicMutedForMe) {
+      el.muted = true;
+      micTrack.detach(el);
+      return;
+    }
+
+    el.muted = false;
     micTrack.attach(el);
     return () => {
       micTrack.detach(el);
     };
-  }, [micTrack]);
+  }, [micTrack, isMicMutedForMe]);
 
   useEffect(() => {
     const el = screenAudioRef.current;
     if (!el || !screenAudioTrack) return;
+
+    if (isScreenAudioMutedForMe) {
+      el.muted = true;
+      screenAudioTrack.detach(el);
+      return;
+    }
+
+    el.muted = false;
     screenAudioTrack.attach(el);
     return () => {
       screenAudioTrack.detach(el);
     };
-  }, [screenAudioTrack]);
+  }, [screenAudioTrack, isScreenAudioMutedForMe]);
 
   return (
     <>
@@ -102,6 +131,9 @@ export function ConferenceRoomPage() {
     error,
     notice,
     clearNotice,
+    activeCodec,
+    codecNotification,
+    clearCodecNotification,
     participants,
     remoteParticipants,
     canPlaybackAudio,
@@ -115,6 +147,17 @@ export function ConferenceRoomPage() {
     enableAudioPlayback,
     leaveRoom,
   } = useLiveKitRoom(roomCode, settings);
+
+  const {
+    isUserMicMutedForMe,
+    isScreenAudioMutedForMe,
+    isCameraStoppedForMe,
+    isScreenVideoStoppedForMe,
+    toggleMuteUserForMe,
+    toggleMuteScreenAudioForMe,
+    toggleStopCameraForMe,
+    toggleStopScreenVideoForMe,
+  } = useLocalRemoteControls(remoteParticipants);
 
   const refreshGuard = usePullToRefreshGuard({
     enabled:
@@ -147,7 +190,14 @@ export function ConferenceRoomPage() {
 
     for (const participant of participants) {
       const screenPub = participant.getTrackPublication(Track.Source.ScreenShare);
-      if (screenPub?.videoTrack && !screenPub.isMuted) {
+      const hasPublishedScreen = Boolean(
+        screenPub &&
+          !screenPub.isMuted &&
+          (screenPub.videoTrack ||
+            (!participant.isLocal && isScreenVideoStoppedForMe(participant.identity))),
+      );
+
+      if (hasPublishedScreen) {
         items.push({
           key: `${participant.identity}:screen`,
           participant,
@@ -163,7 +213,7 @@ export function ConferenceRoomPage() {
     }
 
     return items;
-  }, [participants]);
+  }, [participants, isScreenVideoStoppedForMe]);
 
   // Auto-promote newly started screen shares to the main stage
   useEffect(() => {
@@ -195,6 +245,29 @@ export function ConferenceRoomPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [rosterOpen]);
+
+  const getLocalRemoteControlProps = (
+    participant: Participant,
+    source: Track.Source.Camera | Track.Source.ScreenShare,
+  ) => {
+    if (participant.isLocal) return {};
+
+    if (source === Track.Source.ScreenShare) {
+      return {
+        isLocallyAudioMuted: isScreenAudioMutedForMe(participant.identity),
+        isLocallyVideoStopped: isScreenVideoStoppedForMe(participant.identity),
+        onToggleLocalAudio: () => toggleMuteScreenAudioForMe(participant.identity),
+        onToggleLocalVideo: () => toggleStopScreenVideoForMe(participant.identity),
+      };
+    }
+
+    return {
+      isLocallyAudioMuted: isUserMicMutedForMe(participant.identity),
+      isLocallyVideoStopped: isCameraStoppedForMe(participant.identity),
+      onToggleLocalAudio: () => toggleMuteUserForMe(participant.identity),
+      onToggleLocalVideo: () => toggleStopCameraForMe(participant.identity),
+    };
+  };
 
   const handleCopyCode = async () => {
     try {
@@ -280,7 +353,12 @@ export function ConferenceRoomPage() {
     <div className="h-[100dvh] bg-[#0B0B0A] text-alabaster flex flex-col overflow-hidden">
       {/* Remote participant audio elements */}
       {remoteParticipants.map((remote) => (
-        <RemoteAudioRenderer key={remote.identity} participant={remote} />
+        <RemoteAudioRenderer
+          key={remote.identity}
+          participant={remote}
+          isMicMutedForMe={isUserMicMutedForMe(remote.identity)}
+          isScreenAudioMutedForMe={isScreenAudioMutedForMe(remote.identity)}
+        />
       ))}
 
       {/* Compact Top Studio HUD */}
@@ -292,6 +370,7 @@ export function ConferenceRoomPage() {
             className="inline-flex items-center gap-1.5 rounded-full bg-[#161614] border border-white/[0.08] hover:border-white/20 px-3 py-1.5 text-xs transition cursor-pointer"
             title="Copy room code"
           >
+            <span className="h-1.5 w-1.5 rounded-full bg-vermilion shrink-0" />
             <span className="font-mono tracking-[0.16em] text-alabaster">{roomCode}</span>
             {copied ? (
               <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -302,6 +381,27 @@ export function ConferenceRoomPage() {
 
           <span className="hidden sm:inline-flex items-center rounded-full bg-[#161614] border border-white/[0.08] px-3 py-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
             {formatDuration(elapsedSeconds)}
+          </span>
+
+          {/* Active Video Codec Badge */}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider ${
+              activeCodec === 'h265'
+                ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300'
+                : 'bg-amber-500/12 border-amber-400/30 text-amber-200'
+            }`}
+            title={
+              activeCodec === 'h265'
+                ? 'Active video codec: H.265 (HEVC)'
+                : 'Active video codec: H.264 compatibility mode'
+            }
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                activeCodec === 'h265' ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+            />
+            {activeCodec === 'h265' ? 'H.265' : 'H.264'}
           </span>
 
           {connectionState === ConnectionState.Reconnecting && (
@@ -391,23 +491,50 @@ export function ConferenceRoomPage() {
 
       {/* Main Video Stage */}
       <main className="relative flex-1 min-h-0 px-2.5 sm:px-5 py-1.5">
+        {/* Codec Fallback Notification Toast (shown to all users on H.265 -> H.264 switch) */}
+        {codecNotification && (
+          <div
+            key={codecNotification.id}
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-3 inset-x-3 sm:inset-x-5 z-30 flex justify-center"
+          >
+            <div className="pointer-events-auto inline-flex items-center gap-2.5 max-w-md rounded-2xl bg-[#191815]/95 backdrop-blur-xl border border-amber-400/35 px-3.5 py-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.75)] text-xs text-alabaster">
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-300">
+                <Info className="w-3.5 h-3.5" />
+              </div>
+              <span className="leading-snug">{codecNotification.message}</span>
+              <button
+                type="button"
+                onClick={clearCodecNotification}
+                className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                aria-label="Dismiss codec notification"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {pinnedTile ? (
           /* Pinned / Active Screen Share Layout */
           <div className="h-full flex flex-col lg:flex-row gap-2.5 sm:gap-3.5">
             <div className="relative flex-1 min-h-0">
               <ParticipantTile
+                key={pinnedTile.key}
                 participant={pinnedTile.participant}
                 source={pinnedTile.source}
                 isPinned
                 onTogglePin={() => setPinnedKey(null)}
+                {...getLocalRemoteControlProps(pinnedTile.participant, pinnedTile.source)}
               />
 
-              {/* Toggle Strip Pill (great for reading shared screens on phones) */}
+              {/* Toggle Strip Pill */}
               {sideTiles.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setStripCollapsed((c) => !c)}
-                  className="absolute bottom-3 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:top-3 lg:bottom-auto lg:right-24 inline-flex items-center gap-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-200 hover:bg-black/85 transition cursor-pointer z-10"
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:top-3 lg:bottom-auto lg:right-36 inline-flex items-center gap-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-200 hover:bg-black/85 transition cursor-pointer z-10"
                 >
                   {stripCollapsed ? (
                     <>
@@ -432,11 +559,13 @@ export function ConferenceRoomPage() {
                     className="h-full aspect-video lg:h-auto lg:w-full shrink-0"
                   >
                     <ParticipantTile
+                      key={tile.key}
                       participant={tile.participant}
                       source={tile.source}
                       isPinned={false}
                       compact
                       onTogglePin={() => setPinnedKey(tile.key)}
+                      {...getLocalRemoteControlProps(tile.participant, tile.source)}
                     />
                   </div>
                 ))}
@@ -444,28 +573,37 @@ export function ConferenceRoomPage() {
             )}
           </div>
         ) : usePiPStage && primaryPiPTile && secondaryPiPTile ? (
-          /* 1-on-1 FaceTime-Style Hero + Corner PiP Stage */
+          /* 1-on-1 FaceTime-Style Hero + Adaptive Corner PiP Stage */
           <div className="relative h-full w-full">
             <ParticipantTile
+              key={primaryPiPTile.key}
               participant={primaryPiPTile.participant}
               source={primaryPiPTile.source}
               isPinned={false}
               onTogglePin={() => setPinnedKey(primaryPiPTile.key)}
+              {...getLocalRemoteControlProps(
+                primaryPiPTile.participant,
+                primaryPiPTile.source,
+              )}
             />
 
-            {/* Floating Self / Secondary PiP Tile (Tap to swap) */}
             {/* Floating Self / Secondary PiP Tile (Tap to swap) */}
             <div
               className="absolute bottom-3 right-3 sm:bottom-5 sm:right-5 z-20"
               title="Tap to swap main view"
             >
               <ParticipantTile
+                key={secondaryPiPTile.key}
                 participant={secondaryPiPTile.participant}
                 source={secondaryPiPTile.source}
                 isPinned={false}
                 compact
                 isPiP
                 onTogglePin={() => setPipSwapped((s) => !s)}
+                {...getLocalRemoteControlProps(
+                  secondaryPiPTile.participant,
+                  secondaryPiPTile.source,
+                )}
               />
             </div>
           </div>
@@ -482,10 +620,12 @@ export function ConferenceRoomPage() {
                 className={tiles.length > 6 ? 'min-h-[160px] sm:min-h-0' : 'min-h-0'}
               >
                 <ParticipantTile
+                  key={tile.key}
                   participant={tile.participant}
                   source={tile.source}
                   isPinned={false}
                   onTogglePin={() => setPinnedKey(tile.key)}
+                  {...getLocalRemoteControlProps(tile.participant, tile.source)}
                 />
               </div>
             ))}
@@ -499,7 +639,8 @@ export function ConferenceRoomPage() {
             onClick={() => setRosterOpen(false)}
           >
             <aside
-              className="w-full sm:w-80 max-h-[70dvh] rounded-t-3xl sm:rounded-3xl bg-[#181816]/95 backdrop-blur-2xl border-t sm:border border-white/12 shadow-[0_24px_60px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+              data-no-pull-refresh="true"
+              className="w-full sm:w-88 max-h-[75dvh] rounded-t-3xl sm:rounded-3xl bg-[#181816]/95 backdrop-blur-2xl border-t sm:border border-white/12 shadow-[0_24px_60px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="sm:hidden mx-auto mt-2.5 h-1 w-10 rounded-full bg-white/20" />
@@ -522,59 +663,209 @@ export function ConferenceRoomPage() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
                 {participants.map((p) => {
                   const name = p.name || 'Guest';
                   const camKey = `${p.identity}:camera`;
                   const isThisPinned = pinnedKey === camKey;
 
+                  const locallyUserMuted = !p.isLocal && isUserMicMutedForMe(p.identity);
+                  const locallyCamStopped = !p.isLocal && isCameraStoppedForMe(p.identity);
+                  const isSpeaking = p.isSpeaking && !locallyUserMuted;
+
+                  const screenVideoPub = p.getTrackPublication(Track.Source.ScreenShare);
+                  const screenAudioPub = p.getTrackPublication(
+                    Track.Source.ScreenShareAudio,
+                  );
+                  const isSharingScreen = Boolean(
+                    !p.isLocal &&
+                      screenVideoPub &&
+                      !screenVideoPub.isMuted &&
+                      (screenVideoPub.videoTrack || isScreenVideoStoppedForMe(p.identity)),
+                  );
+                  const hasScreenAudio = Boolean(
+                    !p.isLocal && screenAudioPub && !screenAudioPub.isMuted,
+                  );
+                  const locallyScreenAudioMuted =
+                    !p.isLocal && isScreenAudioMutedForMe(p.identity);
+                  const locallyScreenVideoStopped =
+                    !p.isLocal && isScreenVideoStoppedForMe(p.identity);
+
                   return (
                     <div
                       key={p.identity}
-                      className="flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 hover:bg-white/[0.05] transition"
+                      className="rounded-2xl px-3 py-2.5 hover:bg-white/[0.04] transition space-y-2"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] font-serif text-sm text-alabaster">
-                          {name.slice(0, 2).toUpperCase()}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] font-serif text-sm text-alabaster">
+                            {name.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-alabaster truncate">
+                              {name}
+                              {p.isLocal ? ' (You)' : ''}
+                            </p>
+                            <p className="font-mono text-[10px] text-zinc-500">
+                              {locallyUserMuted
+                                ? 'Muted for you'
+                                : isSpeaking
+                                  ? 'Speaking'
+                                  : p.isLocal
+                                    ? 'Local feed'
+                                    : 'Connected'}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-alabaster truncate">
-                            {name}
-                            {p.isLocal ? ' (You)' : ''}
-                          </p>
-                          <p className="font-mono text-[10px] text-zinc-500">
-                            {p.isSpeaking ? 'Speaking' : p.isLocal ? 'Local feed' : 'Connected'}
-                          </p>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {p.isLocal ? (
+                            <>
+                              {p.isMicrophoneEnabled ? (
+                                <Mic className="w-3.5 h-3.5 text-zinc-400" />
+                              ) : (
+                                <MicOff className="w-3.5 h-3.5 text-vermilion" />
+                              )}
+                              {p.isCameraEnabled ? (
+                                <Video className="w-3.5 h-3.5 text-zinc-400" />
+                              ) : (
+                                <VideoOff className="w-3.5 h-3.5 text-zinc-600" />
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {!p.isMicrophoneEnabled && (
+                                <MicOff
+                                  className="w-3.5 h-3.5 text-zinc-500 mr-0.5"
+                                  aria-label="User muted their mic"
+                                />
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => toggleMuteUserForMe(p.identity)}
+                                className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
+                                  locallyUserMuted
+                                    ? 'bg-vermilion/20 border-vermilion/55 text-vermilion'
+                                    : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/15'
+                                }`}
+                                aria-label={
+                                  locallyUserMuted
+                                    ? 'Unmute user audio for me'
+                                    : 'Mute user and stream audio for me'
+                                }
+                                title={
+                                  locallyUserMuted
+                                    ? 'Unmute user for me'
+                                    : 'Mute user & their stream audio (only you)'
+                                }
+                              >
+                                {locallyUserMuted ? (
+                                  <VolumeX className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Volume2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => toggleStopCameraForMe(p.identity)}
+                                className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
+                                  locallyCamStopped
+                                    ? 'bg-vermilion/20 border-vermilion/55 text-vermilion'
+                                    : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/15'
+                                }`}
+                                aria-label={
+                                  locallyCamStopped
+                                    ? 'Show camera video for me'
+                                    : 'Stop camera video for me'
+                                }
+                                title={
+                                  locallyCamStopped
+                                    ? 'Show camera video for me'
+                                    : 'Stop camera video (only you)'
+                                }
+                              >
+                                {locallyCamStopped ? (
+                                  <VideoOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Video className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPinnedKey(isThisPinned ? null : camKey);
+                              setRosterOpen(false);
+                            }}
+                            className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
+                              isThisPinned
+                                ? 'bg-vermilion/20 border-vermilion/50 text-vermilion'
+                                : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/15'
+                            }`}
+                            title={isThisPinned ? 'Unpin' : 'Pin participant'}
+                          >
+                            <Pin className="w-3 h-3" />
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {p.isMicrophoneEnabled ? (
-                          <Mic className="w-3.5 h-3.5 text-zinc-400" />
-                        ) : (
-                          <MicOff className="w-3.5 h-3.5 text-vermilion" />
-                        )}
-                        {p.isCameraEnabled ? (
-                          <Video className="w-3.5 h-3.5 text-zinc-400" />
-                        ) : (
-                          <VideoOff className="w-3.5 h-3.5 text-zinc-600" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPinnedKey(isThisPinned ? null : camKey);
-                            setRosterOpen(false);
-                          }}
-                          className={`ml-1 flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
-                            isThisPinned
-                              ? 'bg-vermilion/20 border-vermilion/50 text-vermilion'
-                              : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/15'
-                          }`}
-                          title={isThisPinned ? 'Unpin' : 'Pin participant'}
-                        >
-                          <Pin className="w-3 h-3" />
-                        </button>
-                      </div>
+                      {isSharingScreen && (
+                        <div className="flex flex-wrap items-center gap-1.5 pl-10">
+                          {hasScreenAudio && (
+                            <button
+                              type="button"
+                              onClick={() => toggleMuteScreenAudioForMe(p.identity)}
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10px] border transition cursor-pointer ${
+                                locallyScreenAudioMuted
+                                  ? 'bg-vermilion/20 border-vermilion/50 text-vermilion'
+                                  : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/15'
+                              }`}
+                              title={
+                                locallyScreenAudioMuted
+                                  ? 'Unmute stream audio for me'
+                                  : 'Mute only stream audio (keep hearing user)'
+                              }
+                            >
+                              {locallyScreenAudioMuted ? (
+                                <VolumeX className="w-3 h-3" />
+                              ) : (
+                                <Volume2 className="w-3 h-3" />
+                              )}
+                              <span>
+                                {locallyScreenAudioMuted ? 'Stream muted' : 'Stream audio'}
+                              </span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => toggleStopScreenVideoForMe(p.identity)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10px] border transition cursor-pointer ${
+                              locallyScreenVideoStopped
+                                ? 'bg-vermilion/20 border-vermilion/50 text-vermilion'
+                                : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/15'
+                            }`}
+                            title={
+                              locallyScreenVideoStopped
+                                ? 'Show stream video for me'
+                                : 'Stop stream video (only you)'
+                            }
+                          >
+                            {locallyScreenVideoStopped ? (
+                              <MonitorOff className="w-3 h-3" />
+                            ) : (
+                              <Monitor className="w-3 h-3" />
+                            )}
+                            <span>
+                              {locallyScreenVideoStopped ? 'Stream hidden' : 'Hide stream'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -617,6 +908,7 @@ export function ConferenceRoomPage() {
           onLeave={() => void handleLeave()}
         />
       </footer>
+
       <RefreshConfirmModal
         roomCode={roomCode}
         pullDistance={refreshGuard.pullDistance}

@@ -9,5 +9,5 @@ export const router = createBrowserRouter([
   { path: '/room/:roomCode', element: <ConferenceRoomPage /> },
   { path: '*', element: <Navigate to="/" replace /> },
 ],{
-  basename: '/fovea',
+  basename: '/fovea/',
 });

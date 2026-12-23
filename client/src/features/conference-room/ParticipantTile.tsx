@@ -5,10 +5,15 @@ import {
   MicOff,
   Minimize2,
   Monitor,
+  MonitorOff,
   Pin,
   PinOff,
   RotateCw,
   Scan,
+  Video,
+  VideoOff,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { isRearCameraTrack } from '../../lib/media';
 import { useFullscreenPlayer } from './useFullscreenPlayer';
@@ -20,6 +25,10 @@ interface ParticipantTileProps {
   onTogglePin: () => void;
   compact?: boolean;
   isPiP?: boolean;
+  isLocallyAudioMuted?: boolean;
+  isLocallyVideoStopped?: boolean;
+  onToggleLocalAudio?: () => void;
+  onToggleLocalVideo?: () => void;
 }
 
 export function ParticipantTile({
@@ -29,6 +38,10 @@ export function ParticipantTile({
   onTogglePin,
   compact = false,
   isPiP = false,
+  isLocallyAudioMuted = false,
+  isLocallyVideoStopped = false,
+  onToggleLocalAudio,
+  onToggleLocalVideo,
 }: ParticipantTileProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -37,11 +50,25 @@ export function ParticipantTile({
   const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
   const [videoAspect, setVideoAspect] = useState<number | null>(null);
 
+  const isScreenShare = source === Track.Source.ScreenShare;
   const publication = participant.getTrackPublication(source);
   const videoTrack = publication?.videoTrack;
-  const hasActiveVideo = Boolean(videoTrack && !publication?.isMuted);
 
-  const isScreenShare = source === Track.Source.ScreenShare;
+  // Screen share audio availability (stays true while locally unsubscribed so you can unmute)
+  const screenAudioPub = isScreenShare
+    ? participant.getTrackPublication(Track.Source.ScreenShareAudio)
+    : undefined;
+  const hasScreenAudio = Boolean(screenAudioPub && !screenAudioPub.isMuted);
+
+  // Subscriber-only local mute / video stop flags
+  const isVideoStoppedForViewer = !participant.isLocal && isLocallyVideoStopped;
+  const isAudioMutedForViewer =
+    !participant.isLocal && isLocallyAudioMuted && (!isScreenShare || hasScreenAudio);
+
+  const hasActiveVideo = Boolean(
+    videoTrack && !publication?.isMuted && !isVideoStoppedForViewer,
+  );
+
   const isRearCamera = !isScreenShare && isRearCameraTrack(videoTrack?.mediaStreamTrack);
   const isMirrored = participant.isLocal && !isScreenShare && !isRearCamera;
 
@@ -74,7 +101,7 @@ export function ParticipantTile({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !videoTrack || publication?.isMuted) {
+    if (!el || !videoTrack || !hasActiveVideo) {
       setVideoAspect(null);
       return;
     }
@@ -95,9 +122,9 @@ export function ParticipantTile({
       el.removeEventListener('resize', syncAspect);
       videoTrack.detach(el);
     };
-  }, [videoTrack, publication?.isMuted]);
+  }, [videoTrack, hasActiveVideo]);
 
-  const isSpeaking = participant.isSpeaking && !isScreenShare;
+  const isSpeaking = participant.isSpeaking && !isScreenShare && !isAudioMutedForViewer;
 
   // Never crop local video, screen shares, or PiP tiles; remote tiles default to uncropped too
   const effectiveFit =
@@ -181,18 +208,54 @@ export function ParticipantTile({
                 : 'bg-white/[0.05] border-white/10 text-alabaster'
             }`}
           >
-            <span
-              className={`font-serif tracking-tight ${
-                compact ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
-              }`}
-            >
-              {initials || 'G'}
-            </span>
+            {isScreenShare && isVideoStoppedForViewer ? (
+              <MonitorOff
+                className={compact ? 'w-4 h-4 text-zinc-400' : 'w-6 h-6 text-zinc-400'}
+              />
+            ) : (
+              <span
+                className={`font-serif tracking-tight ${
+                  compact ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
+                }`}
+              >
+                {initials || 'G'}
+              </span>
+            )}
           </div>
+
           {!compact && (
-            <span className="text-xs font-medium text-zinc-400 max-w-[80%] truncate">
-              {displayName}
-            </span>
+            <div className="flex flex-col items-center gap-2 max-w-[85%]">
+              <span className="text-xs font-medium text-zinc-400 truncate max-w-full">
+                {isVideoStoppedForViewer
+                  ? isScreenShare
+                    ? `${displayName} · Stream paused for you`
+                    : `${displayName} · Video off for you`
+                  : displayName}
+              </span>
+
+              {isVideoStoppedForViewer && onToggleLocalVideo && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleLocalVideo();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 px-3 py-1 text-[11px] font-medium text-alabaster transition cursor-pointer"
+                >
+                  {isScreenShare ? (
+                    <>
+                      <Monitor className="w-3 h-3" />
+                      Show stream
+                    </>
+                  ) : (
+                    <>
+                      <Video className="w-3 h-3" />
+                      Show video
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -219,6 +282,94 @@ export function ParticipantTile({
       {/* Top-Right Action Cluster */}
       {!compact && !isFullscreen && (
         <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 flex items-center gap-1.5">
+          {/* Local Mute: Camera tile mutes user (mic + stream); Screen tile mutes stream audio only */}
+          {!participant.isLocal &&
+            onToggleLocalAudio &&
+            (!isScreenShare || hasScreenAudio) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleLocalAudio();
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md border transition cursor-pointer ${
+                  isAudioMutedForViewer
+                    ? 'opacity-100 bg-vermilion/25 border-vermilion/65 text-vermilion hover:bg-vermilion/35'
+                    : 'opacity-85 sm:opacity-0 sm:group-hover:opacity-100 bg-black/55 border-white/12 text-zinc-200 hover:bg-black/80 hover:text-white'
+                }`}
+                aria-label={
+                  isScreenShare
+                    ? isAudioMutedForViewer
+                      ? 'Unmute stream audio for me'
+                      : 'Mute stream audio for me'
+                    : isAudioMutedForViewer
+                      ? 'Unmute user audio for me'
+                      : 'Mute user and stream audio for me'
+                }
+                title={
+                  isScreenShare
+                    ? isAudioMutedForViewer
+                      ? 'Unmute stream audio for me'
+                      : 'Mute stream audio only (keep hearing user)'
+                    : isAudioMutedForViewer
+                      ? 'Unmute user for me'
+                      : 'Mute user & their stream audio (only you)'
+                }
+              >
+                {isAudioMutedForViewer ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+
+          {/* Local Video Stop: pauses this camera or screen stream only for you */}
+          {!participant.isLocal && onToggleLocalVideo && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleLocalVideo();
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md border transition cursor-pointer ${
+                isVideoStoppedForViewer
+                  ? 'opacity-100 bg-vermilion/25 border-vermilion/65 text-vermilion hover:bg-vermilion/35'
+                  : 'opacity-85 sm:opacity-0 sm:group-hover:opacity-100 bg-black/55 border-white/12 text-zinc-200 hover:bg-black/80 hover:text-white'
+              }`}
+              aria-label={
+                isScreenShare
+                  ? isVideoStoppedForViewer
+                    ? 'Show stream video for me'
+                    : 'Stop stream video for me'
+                  : isVideoStoppedForViewer
+                    ? 'Show camera video for me'
+                    : 'Stop camera video for me'
+              }
+              title={
+                isScreenShare
+                  ? isVideoStoppedForViewer
+                    ? 'Show stream video for me'
+                    : 'Stop stream video (only you)'
+                  : isVideoStoppedForViewer
+                    ? 'Show camera video for me'
+                    : 'Stop camera video (only you)'
+              }
+            >
+              {isScreenShare ? (
+                isVideoStoppedForViewer ? (
+                  <MonitorOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Monitor className="w-3.5 h-3.5" />
+                )
+              ) : isVideoStoppedForViewer ? (
+                <VideoOff className="w-3.5 h-3.5" />
+              ) : (
+                <Video className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
           {/* Optional Zoom-to-Fill only on remote camera tiles (always starts uncropped) */}
           {!isScreenShare && !participant.isLocal && hasActiveVideo && (
             <button
@@ -258,7 +409,7 @@ export function ParticipantTile({
         </div>
       )}
 
-      {/* Bottom-Right Fullscreen & Portrait/Landscape Switcher for Screen Share */}
+      {/* Bottom-Right Fullscreen, Stream Mute & Portrait/Landscape Switcher for Screen Share */}
       {isScreenShare && hasActiveVideo && !compact && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
@@ -274,6 +425,33 @@ export function ParticipantTile({
                 : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
           }`}
         >
+          {isFullscreen && !participant.isLocal && hasScreenAudio && onToggleLocalAudio && (
+            <button
+              type="button"
+              onClick={() => {
+                keepControlsAlive();
+                onToggleLocalAudio();
+              }}
+              className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md border transition active:scale-95 cursor-pointer ${
+                isAudioMutedForViewer
+                  ? 'bg-vermilion/30 border-vermilion/70 text-vermilion hover:bg-vermilion/40'
+                  : 'bg-black/65 border-white/15 text-zinc-100 hover:bg-black/85'
+              }`}
+              aria-label={
+                isAudioMutedForViewer
+                  ? 'Unmute stream audio for me'
+                  : 'Mute stream audio for me'
+              }
+              title={isAudioMutedForViewer ? 'Unmute stream audio' : 'Mute stream audio'}
+            >
+              {isAudioMutedForViewer ? (
+                <VolumeX className="w-4 h-4" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+            </button>
+          )}
+
           {isFullscreen && (
             <button
               type="button"
@@ -348,6 +526,13 @@ export function ParticipantTile({
           {participant.isLocal && !compact ? ' (You)' : ''}
           {isScreenShare && !compact ? ' · Screen' : ''}
         </span>
+
+        {isAudioMutedForViewer && (
+          <VolumeX
+            className="w-3 h-3 text-vermilion shrink-0"
+            aria-label={isScreenShare ? 'Stream audio muted for you' : 'Muted for you'}
+          />
+        )}
       </div>
     </div>
   );

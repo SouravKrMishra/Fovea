@@ -14,11 +14,13 @@ import {
 } from '../../lib/livekit';
 import { isScreenShareSupported } from '../../lib/media';
 import type { MediaSettings } from '../../types/room.types';
+import { useCodecFallbackNotifier } from './useCodecFallbackNotifier';
 
 export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
   const roomRef = useRef<Room | null>(null);
   const initialSettingsRef = useRef(settings);
 
+  const [roomInstance, setRoomInstance] = useState<Room | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>(
     ConnectionState.Connecting,
   );
@@ -30,13 +32,18 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
   const [isCamEnabled, setIsCamEnabled] = useState(settings.camEnabled);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
 
+  // Version counter forces clean re-renders when tracks mute/subscribe/unpublish
   const [, setTick] = useState(0);
+
+  const { activeCodec, codecNotification, clearCodecNotification } =
+    useCodecFallbackNotifier(roomInstance, connectionState);
 
   useEffect(() => {
     let cancelled = false;
     const initial = initialSettingsRef.current;
     const room = new Room(createLiveKitRoomOptions(initial));
     roomRef.current = room;
+    setRoomInstance(room);
 
     const syncRoomState = () => {
       if (cancelled) return;
@@ -67,7 +74,6 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
       .on(RoomEvent.LocalTrackPublished, syncRoomState)
       .on(RoomEvent.LocalTrackUnpublished, syncRoomState)
       .on(RoomEvent.ActiveSpeakersChanged, syncRoomState)
-      .on(RoomEvent.ActiveDeviceChanged, syncRoomState)
       .on(RoomEvent.AudioPlaybackStatusChanged, syncRoomState);
 
     async function connectToRoom() {
@@ -89,6 +95,7 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
           return;
         }
 
+        // Apply speaker selection from Prep Room (Chrome/Edge)
         if (initial.audioOutputDeviceId) {
           try {
             await room.switchActiveDevice('audiooutput', initial.audioOutputDeviceId);
@@ -97,6 +104,7 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
           }
         }
 
+        // Apply camera & mic choices from Prep Room
         if (initial.camEnabled) {
           await room.localParticipant.setCameraEnabled(true);
         }
@@ -125,8 +133,13 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
       room.removeAllListeners();
       void room.disconnect();
       roomRef.current = null;
+      setRoomInstance(null);
     };
   }, [roomCode]);
+
+  const clearNotice = useCallback(() => {
+    setNotice(null);
+  }, []);
 
   const toggleMic = useCallback(async () => {
     const room = roomRef.current;
@@ -149,37 +162,19 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
     if (!room) return;
 
     if (!isScreenShareSupported()) {
-      setNotice('Screen sharing is not supported in mobile web browsers.');
+      setNotice('Screen sharing is not supported on mobile browsers.');
       return;
     }
 
-    setNotice(null);
-    const next = !room.localParticipant.isScreenShareEnabled;
-
     try {
+      const next = !room.localParticipant.isScreenShareEnabled;
       await room.localParticipant.setScreenShareEnabled(next, {
         audio: true,
         resolution: SCREEN_SHARE_2K_RESOLUTION,
-        contentHint: 'detail',
       });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'NotAllowedError') {
-        setIsScreenSharing(room.localParticipant.isScreenShareEnabled);
-        return;
-      }
-    
-      if (next) {
-        try {
-          await room.localParticipant.setScreenShareEnabled(true, {
-            audio: false,
-            resolution: SCREEN_SHARE_2K_RESOLUTION,
-            contentHint: 'detail',
-          });
-        } catch {
-          setNotice('Screen sharing is not supported on this browser or device.');
-        }
-      }
-    } finally {
+      setIsScreenSharing(room.localParticipant.isScreenShareEnabled);
+    } catch {
+      // User cancelled the browser screen picker
       setIsScreenSharing(room.localParticipant.isScreenShareEnabled);
     }
   }, []);
@@ -190,8 +185,6 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
       if (!room || !deviceId) return;
       try {
         await room.switchActiveDevice(kind, deviceId);
-        // Force tile refresh so front/back camera mirroring updates immediately
-        setTick((n) => n + 1);
       } catch (err) {
         console.error(`Failed to switch ${kind}:`, err);
       }
@@ -223,7 +216,10 @@ export function useLiveKitRoom(roomCode: string, settings: MediaSettings) {
     connectionState,
     error,
     notice,
-    clearNotice: () => setNotice(null),
+    clearNotice,
+    activeCodec,
+    codecNotification,
+    clearCodecNotification,
     participants,
     localParticipant,
     remoteParticipants,
