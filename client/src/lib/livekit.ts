@@ -78,7 +78,7 @@ export function createLiveKitRoomOptions(settings: MediaSettings): RoomOptions {
       backupCodecPolicy: BackupCodecPolicy.PREFER_REGRESSION,
       degradationPreference: 'maintain-resolution',
       videoEncoding: {
-        maxBitrate: 5_000_000, // H.265 achieves ~8 Mbps H.264 clarity at ~5 Mbps
+        maxBitrate: 8_000_000,
         maxFramerate: 30,
       },
       videoSimulcastLayers: [VideoPresets.h720],
