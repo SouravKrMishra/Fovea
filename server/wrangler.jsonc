@@ -1,0 +1,19 @@
+{
+    "name": "fovea-api",
+    "main": "src/index.ts",
+    "compatibility_date": "2026-12-29",
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "FOVEA_STATE",
+          "class_name": "FoveaState"
+        }
+      ]
+    },
+    "migrations": [
+      {
+        "tag": "v1",
+        "new_sqlite_classes": ["FoveaState"]
+      }
+    ]
+  }

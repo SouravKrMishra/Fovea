@@ -4,9 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "dev": "wrangler dev --port 5173",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy"
   },
   "keywords": [],
   "type": "commonjs",
@@ -18,10 +18,12 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261225.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
   }
 }
